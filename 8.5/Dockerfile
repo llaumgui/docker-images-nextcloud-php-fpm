@@ -5,6 +5,7 @@ FROM php:8.5-fpm-trixie
 
 
 # -------------------------------------------- Set environment and ARG variables
+RUN printf '\n\n%s\n' '⚙️ [setup] Build options ##########################################################'
 ENV \
     # Need by pageres
     PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
@@ -22,6 +23,7 @@ ARG \
 
 
 # ------------------------------------------------------------------- s6 overlay
+RUN printf '\n\n%s\n' '📦 [build] Installing s6-overlay ###################################################'
 ADD https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz /tmp
 RUN tar -C / -Jxpf /tmp/s6-overlay-noarch.tar.xz
 ADD https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-${S6_OVERLAY_ARCH}.tar.xz /tmp
@@ -34,7 +36,8 @@ RUN tar -C / -Jxpf /tmp/s6-overlay-${S6_OVERLAY_ARCH}.tar.xz
 
 
 # ----------------------------------------------------------------- Install cron
-RUN set -eux; \
+RUN printf '\n\n%s\n' '📦 [build] Installing cron #########################################################'; \
+    set -eux; \
     apt-get update; \
     apt-get install --no-install-recommends -y \
         busybox-static; \
@@ -42,7 +45,8 @@ RUN set -eux; \
 
 
 # --------------------------------------------- Install Search and LLM utilities
-RUN set -eux; \
+RUN printf '\n\n%s\n' '📦 [build] Installing Search and LLM utilities #####################################'; \
+    set -eux; \
     apt-get update; \
     apt-get install --no-install-recommends -y \
         # Install tesseract and ocrmypdf for OCR \
@@ -56,7 +60,8 @@ RUN set -eux; \
 
 
 # ------------------------------------------------------- Install misc utilities
-RUN set -eux; \
+RUN printf '\n\n%s\n' '📦 [build] Installing misc utilities ###############################################'; \
+    set -eux; \
     apt-get update; \
     apt-get install --no-install-recommends -y \
         bzip2 \
@@ -85,7 +90,8 @@ RUN set -eux; \
 
 
 # --------------------------------------------------------- Install dependancies
-RUN set -eux; \
+RUN printf '\n\n%s\n' '📦 [build] Installing dependencies #################################################'; \
+    set -eux; \
     fetchDeps=" \
         # Dependency for bz2 \
         libbz2-dev \
@@ -122,8 +128,24 @@ RUN set -eux; \
     apt-get install --no-install-recommends -y ${fetchDeps}; \
     rm -rf /var/lib/apt/lists/*
 
+
+# -------------------------------------- Install php-fpm-healthcheck & cachetool & pie
+RUN printf '\n\n%s\n' '📦 [build] Installing php-fpm-healthcheck & cachetool & pie ########################'; \
+    sed -i 's#^;pm.status_path = .*#pm.status_path = /status#g' /usr/local/etc/php-fpm.d/www.conf; \
+    wget  --progress=dot:giga -O /usr/local/bin/php-fpm-healthcheck https://raw.githubusercontent.com/renatomefi/php-fpm-healthcheck/master/php-fpm-healthcheck; \
+    mv /tmp/php-fpm-healthcheck /usr/local/bin/php-fpm-healthcheck; \
+    chmod +x /usr/local/bin/php-fpm-healthcheck; \
+    wget  --progress=dot:giga -O /tmp/cachetool.phar https://github.com/gordalina/cachetool/releases/latest/download/cachetool.phar; \
+    mv /tmp/cachetool.phar /usr/local/bin/cachetool \
+    chmod +x /usr/local/bin/cachetool; \
+    wget  --progress=dot:giga -O /tmp/pie.phar https://github.com/php/pie/releases/latest/download/pie.phar; \
+    mv /tmp/pie.phar /usr/local/bin/pie; \
+    chmod +x /usr/local/bin/pie
+
+
 # ------------------------------------------------------- Install php extensions \
-RUN php -m; \
+RUN printf '\n\n%s\n' '🔧 [build] Compiling php extensions ################################################'; \
+    php -m; \
     debMultiarch="$(dpkg-architecture --query DEB_BUILD_MULTIARCH)"; \
     docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp; \
     docker-php-ext-configure ldap --with-libdir="lib/${debMultiarch}"; \
@@ -143,46 +165,43 @@ RUN php -m; \
         shmop \
         soap \
         sysvsem \
-        zip;
+        zip ;
 
 
-# ------------------------------------------------------ Install pecl extensions
-RUN php -m; \
-    pecl install apcu; \
-    pecl install igbinary; \
-    pecl install imagick; \
-    pecl install redis \
-        --configureoptions 'enable-redis-igbinary="yes" enable-redis-zstd="yes" enable-redis-lz4="yes"'; \
+# ------------------------------------------------------ Install pie extensions
+RUN printf '\n\n%s\n' '🔧 [build] Compiling pie extensions ################################################'; \
+    php -m; \
+    pie install --no-interaction --no-cache 'apcu/apcu'; \
+    pie install --no-interaction --no-cache 'igbinary/igbinary:3.2.17RC1'; \
+    pie install --no-interaction --no-cache 'imagick/imagick'; \
+    pie install --no-interaction --no-cache phpredis/phpredis \
+                --enable-redis-igbinary \
+                --enable-redis-zstd --with-libzstd=yes \
+                --enable-redis-lz4 --with-liblz4=yes && \
     docker-php-ext-enable \
         apcu \
         igbinary \
         imagick \
         redis; \
-    rm -r /tmp/pear; \
     php -m ;
 
 
 # -------------------------------------------------------------- Install pageres
-RUN npm install -g pageres-cli;
+RUN printf '\n\n%s\n' '📦 [build] Installing pageres-cli ##################################################'; \
+    npm install -g pageres-cli;
 
 
 # ------------------------------------------------------------------ Big cleanup
-RUN apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false ${fetchDeps}; \
+RUN printf '\n\n%s\n' '🗑️ [build] Big cleanup##################################################'; \
+    apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false ${fetchDeps}; \
     rm -rf /var/lib/apt/lists/* \
            /tmp/* \
            /var/tmp/* \
            /usr/share/doc/*
 
 
-# -------------------------------------- Install php-fpm-healthcheck & cachetool
-RUN sed -i 's#^;pm.status_path = .*#pm.status_path = /status#g' /usr/local/etc/php-fpm.d/www.conf; \
-    wget  --progress=dot:giga -O /usr/local/bin/php-fpm-healthcheck https://raw.githubusercontent.com/renatomefi/php-fpm-healthcheck/master/php-fpm-healthcheck; \
-    chmod +x /usr/local/bin/php-fpm-healthcheck; \
-    wget  --progress=dot:giga -O /usr/local/bin/cachetool https://github.com/gordalina/cachetool/releases/latest/download/cachetool.phar; \
-    chmod +x /usr/local/bin/cachetool
-
-
 # ---------------------------------------------------------------- Configuration
+RUN printf '\n\n%s\n' '⚙️ [setup] Final configuration ####################################################'
 # Healthcheck
 HEALTHCHECK --interval=1m --timeout=10s --start-period=1m --retries=3 \
     CMD ["env", "FCGI_CONNECT=localhost:9000", "php-fpm-healthcheck"]
